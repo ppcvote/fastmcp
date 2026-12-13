@@ -270,7 +270,9 @@ function unwrapDefault(value: unknown): unknown {
  * 2020-12 would reject a document that draft-07 accepted before. A repeated
  * member carries no extra meaning, so folding it into one is lossless.
  * Instance values (`const`, `default`, `enum`, `examples`) are kept as
- * declared.
+ * declared. The keys of `properties`, `$defs` and the other name-to-schema
+ * maps are names, not keywords, so a property called `default` or `enum` is
+ * still a schema and is folded like any other.
  */
 function withUniqueMembers(schema: unknown): unknown {
   if (Array.isArray(schema)) {
@@ -285,11 +287,43 @@ function withUniqueMembers(schema: unknown): unknown {
   return Object.fromEntries(
     Object.entries(schema).map(([key, value]) => [
       key,
-      ["const", "default", "enum", "examples"].includes(key)
+      INSTANCE_VALUE_KEYWORDS.has(key)
         ? value
         : (key === "required" || key === "type") && Array.isArray(value)
           ? [...new Set(value)]
-          : withUniqueMembers(value),
+          : SCHEMA_MAP_KEYWORDS.has(key) &&
+              typeof value === "object" &&
+              value !== null &&
+              !Array.isArray(value)
+            ? Object.fromEntries(
+                Object.entries(value).map(([name, subschema]) => [
+                  name,
+                  withUniqueMembers(subschema),
+                ]),
+              )
+            : withUniqueMembers(value),
     ]),
   );
 }
+
+/** Keywords whose value is instance data rather than a schema. */
+const INSTANCE_VALUE_KEYWORDS = new Set([
+  "const",
+  "default",
+  "enum",
+  "examples",
+]);
+
+/**
+ * Keywords whose value maps author-chosen names to subschemas. `dependencies`
+ * is the draft-07 form of `dependentSchemas` and `dependentRequired`, so its
+ * values are either a schema or a list of property names.
+ */
+const SCHEMA_MAP_KEYWORDS = new Set([
+  "$defs",
+  "definitions",
+  "dependencies",
+  "dependentSchemas",
+  "patternProperties",
+  "properties",
+]);

@@ -626,6 +626,38 @@ test("accepts a schema whose type array repeats a member", async () => {
   ).toEqual([expect.objectContaining({ path: ["available"] })]);
 });
 
+test("folds repeated members under a property named like an instance keyword", async () => {
+  // `default`, `enum`, `const` and `examples` hold instance data only when
+  // they are keywords. Under `properties` or `$defs` they are names whose
+  // value is a schema, so the 2020-12 meta-schema checks it.
+  const schema = jsonSchemaAdapter({
+    $defs: {
+      examples: {
+        properties: { id: { type: "string" } },
+        required: ["id", "id"],
+        type: "object",
+      },
+    },
+    properties: {
+      default: { type: ["boolean", "null", "null"] },
+      enum: { $ref: "#/$defs/examples" },
+    },
+    required: ["default", "enum"],
+    type: "object",
+  });
+
+  expect(
+    (await schema["~standard"].validate({ default: null, enum: { id: "a" } }))
+      .issues,
+  ).toBeUndefined();
+  expect(
+    (await schema["~standard"].validate({ default: "yes", enum: {} })).issues,
+  ).toEqual([
+    expect.objectContaining({ path: ["default"] }),
+    expect.objectContaining({ path: ["enum", "id"] }),
+  ]);
+});
+
 test("accepts a referenced schema whose required array repeats a name", async () => {
   // Draft-07 never checked a schema under `$defs`, so a repeated name there
   // worked before 2020-12 became the default.
